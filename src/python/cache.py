@@ -106,9 +106,13 @@ class MappingCache:
                 None if info.get("isP2p") is None else int(bool(info.get("isP2p"))), self.now_ms(),
             ),
         )
+        prefix = self._key("")
         self.db.execute(
-            "DELETE FROM chat_mappings WHERE open_chat_id NOT IN "
-            "(SELECT open_chat_id FROM chat_mappings ORDER BY updated_at DESC LIMIT 2000)"
+            "DELETE FROM chat_mappings WHERE substr(open_chat_id, 1, ?) = ? "
+            "AND open_chat_id NOT IN "
+            "(SELECT open_chat_id FROM chat_mappings WHERE substr(open_chat_id, 1, ?) = ? "
+            "ORDER BY updated_at DESC LIMIT 2000)",
+            (len(prefix), prefix, len(prefix), prefix),
         )
         self.db.commit()
 
@@ -119,9 +123,13 @@ class MappingCache:
             "INSERT OR REPLACE INTO message_mappings VALUES (?, ?, ?, ?)",
             (self._key(open_message_id), str(message_id), feed_id, self.now_ms()),
         )
+        prefix = self._key("")
         self.db.execute(
-            "DELETE FROM message_mappings WHERE open_message_id NOT IN "
-            "(SELECT open_message_id FROM message_mappings ORDER BY updated_at DESC LIMIT 10000)"
+            "DELETE FROM message_mappings WHERE substr(open_message_id, 1, ?) = ? "
+            "AND open_message_id NOT IN "
+            "(SELECT open_message_id FROM message_mappings WHERE substr(open_message_id, 1, ?) = ? "
+            "ORDER BY updated_at DESC LIMIT 10000)",
+            (len(prefix), prefix, len(prefix), prefix),
         )
         self.db.commit()
 

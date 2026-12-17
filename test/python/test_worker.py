@@ -145,6 +145,53 @@ class BridgeAndCacheTests(unittest.TestCase):
             bridge_a.close()
             bridge_b.close()
 
+    def test_lru_pruning_is_scoped_per_namespace(self):
+        now = [2001]
+        cache_a = MappingCache(self.config["cache_path"], namespace="account-a", clock=lambda: now[0])
+        cache_b = MappingCache(self.config["cache_path"], namespace="account-b", clock=lambda: now[0])
+        try:
+            cache_a.db.executemany(
+                "INSERT INTO chat_mappings VALUES (?, ?, NULL, NULL, ?)",
+                [(cache_a._key(f"oc_{index}"), str(index), index + 1) for index in range(2000)],
+            )
+            cache_a.db.commit()
+            cache_b.db.execute(
+                "INSERT INTO chat_mappings VALUES (?, ?, NULL, NULL, 0)",
+                (cache_b._key("oc_b"), "9000"),
+            )
+            cache_b.db.commit()
+            cache_a.put_chat("oc_new", {"feedId": "9999"})
+            self.assertIsNotNone(cache_b.get_chat("oc_b"))
+            prefix_a = cache_a._key("")
+            self.assertEqual(cache_a.db.execute(
+                "SELECT COUNT(*) FROM chat_mappings WHERE substr(open_chat_id, 1, ?) = ?",
+                (len(prefix_a), prefix_a),
+            ).fetchone()[0], 2000)
+
+            now[0] = 10001
+            cache_a.db.executemany(
+                "INSERT INTO message_mappings VALUES (?, ?, NULL, ?)",
+                [(cache_a._key(f"om_{index}"), str(index), index + 1) for index in range(10000)],
+            )
+            cache_a.db.commit()
+            cache_b.db.execute(
+                "INSERT INTO message_mappings VALUES (?, ?, NULL, 0)",
+                (cache_b._key("om_b"), "9000"),
+            )
+            cache_b.db.commit()
+            cache_a.put_message("om_new", "9999")
+            self.assertEqual(cache_b.db.execute(
+                "SELECT message_id FROM message_mappings WHERE open_message_id = ?",
+                (cache_b._key("om_b"),),
+            ).fetchone()[0], "9000")
+            self.assertEqual(cache_a.db.execute(
+                "SELECT COUNT(*) FROM message_mappings WHERE substr(open_message_id, 1, ?) = ?",
+                (len(prefix_a), prefix_a),
+            ).fetchone()[0], 10000)
+        finally:
+            cache_a.close()
+            cache_b.close()
+
     def test_cross_worker_active_send_is_explicitly_in_progress(self):
         class BlockingBackend(FakeBackend):
             def __init__(self):
@@ -294,6 +341,26 @@ class ActualBackendTests(unittest.TestCase):
         self.assertEqual(result["extraMessageIds"], ["2"])
         self.assertEqual(len({call[0] for call in calls}), 2)
         self.assertEqual(len({call[1] for call in calls}), 2)
+
+    def test_malformed_5922_payload_bisects_and_recovers(self):
+        batches = []
+
+        def call_raw(_cmd, payload):
+            ids = [field.value for field in iter_fields(payload)]
+            batches.append(ids)
+            if len(ids) > 1:
+                return b"\x0a\xff"
+            if ids == [2]:
+                entry = _field(1, 0) + encode_varint(2) + _string_field(2, "oc_target")
+                return _field(1, 2) + encode_varint(len(entry)) + entry
+            return b""
+
+        backend = self._backend(lambda **_kwargs: {})
+        backend._call_named = lambda _name, _data: {"chats": {}}
+        backend._call_raw = call_raw
+        found = backend._scan_chat_candidates(["1", "2"], "oc_target", self.cache)
+        self.assertEqual(found["feedId"], "2")
+        self.assertEqual(batches, [[1, 2], [1], [2]])
 
     def test_cmd43_list_messages_is_read_only_and_paginates_by_position(self):
         requests = []

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from bridge import BridgeError
-from proto5922 import decode_chat_open_id_map, encode_pull_chat_open_id_by_ids_request
+from proto5922 import ProtobufDecodeError, decode_chat_open_id_map, encode_pull_chat_open_id_by_ids_request
 
 
 MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024
@@ -269,14 +269,15 @@ class LarkxBackend:
             try:
                 payload = self._call_raw(5922, encode_pull_chat_open_id_by_ids_request(batch))
                 mapping = decode_chat_open_id_map(payload)
-            except BridgeError as exc:
-                if exc.status in (400, 404, 501) and len(batch) > 1:
+            except (BridgeError, ProtobufDecodeError, ValueError) as exc:
+                status = exc.status if isinstance(exc, BridgeError) else 400
+                if status in (400, 404, 501) and len(batch) > 1:
                     midpoint = len(batch) // 2
                     found = self._scan_chat_candidates(batch[:midpoint], target, cache) or self._scan_chat_candidates(batch[midpoint:], target, cache)
                     if found:
                         return found
                     continue
-                if exc.status not in (400, 404, 501):
+                if status not in (400, 404, 501):
                     raise
                 continue
             for numeric_id, open_chat_id in mapping.items():
