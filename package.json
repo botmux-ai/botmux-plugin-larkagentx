@@ -1,0 +1,52 @@
+{
+  "name": "@botmux-ai/plugin-larkagentx",
+  "version": "0.1.0",
+  "description": "Botmux IM User Bridge and MCP plugin for a local LarkAgentX / larkx personal-client environment.",
+  "type": "module",
+  "keywords": [
+    "botmux-plugin",
+    "botmux",
+    "larkagentx",
+    "larkx",
+    "lark",
+    "feishu",
+    "im-user-bridge",
+    "mcp"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "files": [
+    "dist/"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "botmux": {
+    "schemaVersion": 1,
+    "id": "larkagentx",
+    "displayName": "LarkAgentX",
+    "description": "Bridge Botmux to a local LarkAgentX personal-client account without starting its listener or modifying LarkAgentX.",
+    "service": {
+      "mode": "auto"
+    },
+    "prerequisites": true
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node ./scripts/build.mjs",
+    "validate": "node ./scripts/validate.mjs",
+    "test:unit": "node --test test/unit/*.test.ts",
+    "test:integration": "node --test test/integration/*.test.ts",
+    "test:python": "PYTHONDONTWRITEBYTECODE=1 python3 -I -m unittest discover -s test/python -v",
+    "test": "npm run typecheck && npm run build && npm run validate && npm run test:unit && npm run test:python && npm run test:integration",
+    "prepublishOnly": "npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.25.5",
+    "typescript": "^5.8.3"
+  }
+}
