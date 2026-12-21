@@ -154,9 +154,11 @@ class LarkxBackend:
             response = m.packet.FromString(content)
         except Exception:
             raise BridgeError("invalid_upstream_response", "Lark gateway returned an invalid outer packet.", 502) from None
-        if response.cmd != cmd:
-            raise BridgeError("upstream_cmd_mismatch", "Lark gateway response command did not match the request.", 502)
-        if response.cid and response.cid != request_id:
+        # The real HTTP gateway wraps successful calls in generic response cmd=1;
+        # direct echo of the request cmd is also observed/allowed for compatibility.
+        if response.cmd not in (1, cmd):
+            raise BridgeError("upstream_cmd_mismatch", "Lark gateway response command was neither generic response cmd=1 nor the request cmd.", 502)
+        if response.cid != request_id:
             raise BridgeError("upstream_cid_mismatch", "Lark gateway response correlation id did not match.", 502)
         if int(response.status or 0) not in (0, 1, 200):
             raise BridgeError("upstream_error", f"Lark gateway rejected the operation (status {int(response.status)}).", 502)
