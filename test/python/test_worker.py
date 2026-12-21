@@ -31,9 +31,12 @@ def _field(number: int, wire: int) -> bytes:
     return encode_varint((number << 3) | wire)
 
 
+def _bytes_field(number: int, value: bytes) -> bytes:
+    return _field(number, 2) + encode_varint(len(value)) + value
+
+
 def _string_field(number: int, value: str) -> bytes:
-    encoded = value.encode("utf-8")
-    return _field(number, 2) + encode_varint(len(encoded)) + encoded
+    return _bytes_field(number, value.encode("utf-8"))
 
 
 class Proto5922Tests(unittest.TestCase):
@@ -311,6 +314,51 @@ class ActualBackendTests(unittest.TestCase):
         backend._auth = object()
         backend._call_envelope = envelope
         return backend
+
+    def test_generic_cmd1_response_wire_packet_with_strict_cid_and_status(self):
+        def response_bytes(cmd=1, status=0, cid="request-1", payload=b"payload"):
+            return b"".join((
+                _field(3, 0) + encode_varint(cmd),
+                _field(4, 0) + encode_varint(status),
+                _string_field(6, cid),
+                _bytes_field(5, payload),
+            ))
+
+        def parse_packet(data):
+            values = {field.number: field.value for field in iter_fields(data)}
+            return SimpleNamespace(
+                cmd=values.get(3, 0), status=values.get(4, 0),
+                cid=(values.get(6) or b"").decode("utf-8"), payload=values.get(5) or b"",
+            )
+
+        gateway = SimpleNamespace(
+            build_packet=lambda cmd, request_id, **_kwargs: SimpleNamespace(cmd=cmd, cid=request_id),
+            response_to_dict=lambda _cls, payload: {"decoded": payload.decode("utf-8")},
+        )
+        backend = LarkxBackend({"cache_path": "unused", "account_id": "default"}, cache=self.cache)
+        backend._modules = SimpleNamespace(
+            gateway=gateway, packet=SimpleNamespace(FromString=parse_packet),
+        )
+        backend._client = SimpleNamespace(_gateway_post=lambda _packet: response_bytes())
+
+        for command in (5, 64, 5922):
+            self.assertEqual(backend._call_envelope(
+                command, request_bytes=b"request", request_id="request-1",
+            ), b"payload")
+        self.assertEqual(backend._call_envelope(
+            64, request_bytes=b"request", response_class=object(), request_id="request-1",
+        ), {"decoded": "payload"})
+
+        for raw, expected_code in (
+            (response_bytes(cid="other"), "upstream_cid_mismatch"),
+            (response_bytes(cid=""), "upstream_cid_mismatch"),
+            (response_bytes(status=9), "upstream_error"),
+            (response_bytes(cmd=2), "upstream_cmd_mismatch"),
+        ):
+            backend._client = SimpleNamespace(_gateway_post=lambda _packet, raw=raw: raw)
+            with self.assertRaises(BridgeError) as raised:
+                backend._call_envelope(64, request_bytes=b"request", request_id="request-1")
+            self.assertEqual(raised.exception.code, expected_code)
 
     def test_stable_cid_and_partial_attachment_resume(self):
         calls = []

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { LarkAgentXWorkerClient } from '../../src/larkagentx/client.ts';
 import { createDefaultConfig } from '../../src/config/schema.ts';
 
@@ -31,6 +32,21 @@ describe('managed Python worker process', () => {
     } finally {
       await client.close();
       delete process.env.BOTMUX_PLUGIN_IM_USER_BRIDGE_TOKEN;
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('accepts a real generic cmd=1 wire response through Node, Python and cmd5922', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'larkagentx-cmd1-'));
+    const config = createDefaultConfig();
+    config.larkAgentX.larkAgentXDir = fileURLToPath(new URL('../fixtures/larkx-cmd1', import.meta.url));
+    const client = new LarkAgentXWorkerClient({ config, pluginHome: root, requestTimeoutMs: 5_000 });
+    try {
+      const resolved = await client.call<{ feedId: string; openChatId: string }>('resolve_chat', { chatId: 'oc_target' });
+      assert.equal(resolved.feedId, '2');
+      assert.equal(resolved.openChatId, 'oc_target');
+    } finally {
+      await client.close();
       rmSync(root, { recursive: true, force: true });
     }
   });
