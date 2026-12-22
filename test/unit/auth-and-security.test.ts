@@ -1,5 +1,5 @@
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, it, expect } from 'bun:test';
+import { expectRejects, expectThrows } from '../helpers/expect-error.ts';
 import type http from 'node:http';
 import { promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,22 +32,19 @@ function fakeReq(opts: {
 
 describe('timingSafeEqual auth, loopback enforcement, redaction, and 0600 filesystem security', () => {
   it('compares tokens using constant-time timingSafeTokenEqual', () => {
-    assert.equal(timingSafeTokenEqual('secret-abc-123', 'secret-abc-123'), true);
-    assert.equal(timingSafeTokenEqual('secret-abc-124', 'secret-abc-123'), false);
-    assert.equal(timingSafeTokenEqual('short', 'secret-abc-123'), false);
-    assert.equal(timingSafeTokenEqual('', 'secret-abc-123'), false);
-    assert.equal(timingSafeTokenEqual('secret-abc-123', ''), false);
+    expect(timingSafeTokenEqual('secret-abc-123', 'secret-abc-123')).toBe(true);
+    expect(timingSafeTokenEqual('secret-abc-124', 'secret-abc-123')).toBe(false);
+    expect(timingSafeTokenEqual('short', 'secret-abc-123')).toBe(false);
+    expect(timingSafeTokenEqual('', 'secret-abc-123')).toBe(false);
+    expect(timingSafeTokenEqual('secret-abc-123', '')).toBe(false);
   });
 
   it('extracts strict Bearer tokens and rejects malformed headers', () => {
-    assert.equal(extractBearerToken({ authorization: 'Bearer tok_123' }), 'tok_123');
-    assert.equal(extractBearerToken({ authorization: 'bearer tok_123' }), 'tok_123');
-    assert.equal(extractBearerToken({ authorization: 'Basic dXNlcjpwYXNz' }), null);
-    assert.equal(extractBearerToken({ authorization: 'Bearer tok with space' }), null);
-    assert.equal(
-      extractBearerToken({ authorization: ['Bearer a', 'Bearer b'] } as unknown as http.IncomingHttpHeaders),
-      null,
-    );
+    expect(extractBearerToken({ authorization: 'Bearer tok_123' })).toBe('tok_123');
+    expect(extractBearerToken({ authorization: 'bearer tok_123' })).toBe('tok_123');
+    expect(extractBearerToken({ authorization: 'Basic dXNlcjpwYXNz' })).toBe(null);
+    expect(extractBearerToken({ authorization: 'Bearer tok with space' })).toBe(null);
+    expect(extractBearerToken({ authorization: ['Bearer a', 'Bearer b'] } as unknown as http.IncomingHttpHeaders)).toBe(null);
   });
 
   it('fails closed on missing env token, missing header, wrong token, non-loopback, Origin, and bad Host', () => {
@@ -59,8 +56,9 @@ describe('timingSafeEqual auth, loopback enforcement, redaction, and 0600 filesy
       boundPort: 18960,
       expectedToken: undefined,
     });
-    assert.equal(noServerToken.ok, false);
-    assert.equal(noServerToken.status, 403);
+    expect(noServerToken.ok).toBe(false);
+    if (noServerToken.ok) throw new Error("expected noServerToken to be a denied verdict");
+    expect(noServerToken.status).toBe(403);
 
     // Missing Authorization header => 401
     const missingHeader = authorizeImUserBridgeRequest({
@@ -68,8 +66,9 @@ describe('timingSafeEqual auth, loopback enforcement, redaction, and 0600 filesy
       boundPort: 18960,
       expectedToken: token,
     });
-    assert.equal(missingHeader.ok, false);
-    assert.equal(missingHeader.status, 401);
+    expect(missingHeader.ok).toBe(false);
+    if (missingHeader.ok) throw new Error("expected missingHeader to be a denied verdict");
+    expect(missingHeader.status).toBe(401);
 
     // Wrong token => 401
     const wrongToken = authorizeImUserBridgeRequest({
@@ -77,8 +76,9 @@ describe('timingSafeEqual auth, loopback enforcement, redaction, and 0600 filesy
       boundPort: 18960,
       expectedToken: token,
     });
-    assert.equal(wrongToken.ok, false);
-    assert.equal(wrongToken.status, 401);
+    expect(wrongToken.ok).toBe(false);
+    if (wrongToken.ok) throw new Error("expected wrongToken to be a denied verdict");
+    expect(wrongToken.status).toBe(401);
 
     // Non-loopback peer => 403
     const nonLoopback = authorizeImUserBridgeRequest({
@@ -86,8 +86,9 @@ describe('timingSafeEqual auth, loopback enforcement, redaction, and 0600 filesy
       boundPort: 18960,
       expectedToken: token,
     });
-    assert.equal(nonLoopback.ok, false);
-    assert.equal(nonLoopback.status, 403);
+    expect(nonLoopback.ok).toBe(false);
+    if (nonLoopback.ok) throw new Error("expected nonLoopback to be a denied verdict");
+    expect(nonLoopback.status).toBe(403);
 
     // Browser Origin header => 403
     const withOrigin = authorizeImUserBridgeRequest({
@@ -95,8 +96,9 @@ describe('timingSafeEqual auth, loopback enforcement, redaction, and 0600 filesy
       boundPort: 18960,
       expectedToken: token,
     });
-    assert.equal(withOrigin.ok, false);
-    assert.equal(withOrigin.status, 403);
+    expect(withOrigin.ok).toBe(false);
+    if (withOrigin.ok) throw new Error("expected withOrigin to be a denied verdict");
+    expect(withOrigin.status).toBe(403);
 
     // Invalid Host header => 403
     const badHost = authorizeImUserBridgeRequest({
@@ -104,8 +106,9 @@ describe('timingSafeEqual auth, loopback enforcement, redaction, and 0600 filesy
       boundPort: 18960,
       expectedToken: token,
     });
-    assert.equal(badHost.ok, false);
-    assert.equal(badHost.status, 403);
+    expect(badHost.ok).toBe(false);
+    if (badHost.ok) throw new Error("expected badHost to be a denied verdict");
+    expect(badHost.status).toBe(403);
 
     // Missing or mismatched X-Botmux-Plugin-Id when expectedPluginId is enforced => 401
     const missingPluginId = authorizeImUserBridgeRequest({
@@ -114,9 +117,10 @@ describe('timingSafeEqual auth, loopback enforcement, redaction, and 0600 filesy
       expectedToken: token,
       expectedPluginId: 'larkagentx',
     });
-    assert.equal(missingPluginId.ok, false);
-    assert.equal(missingPluginId.status, 401);
-    assert.equal(missingPluginId.code, 'invalid_plugin_id');
+    expect(missingPluginId.ok).toBe(false);
+    if (missingPluginId.ok) throw new Error("expected missingPluginId to be a denied verdict");
+    expect(missingPluginId.status).toBe(401);
+    expect(missingPluginId.code).toBe('invalid_plugin_id');
 
     const wrongPluginId = authorizeImUserBridgeRequest({
       req: fakeReq({ authorization: `Bearer ${token}`, pluginId: 'other-plugin' }),
@@ -124,9 +128,10 @@ describe('timingSafeEqual auth, loopback enforcement, redaction, and 0600 filesy
       expectedToken: token,
       expectedPluginId: 'larkagentx',
     });
-    assert.equal(wrongPluginId.ok, false);
-    assert.equal(wrongPluginId.status, 401);
-    assert.equal(wrongPluginId.code, 'invalid_plugin_id');
+    expect(wrongPluginId.ok).toBe(false);
+    if (wrongPluginId.ok) throw new Error("expected wrongPluginId to be a denied verdict");
+    expect(wrongPluginId.status).toBe(401);
+    expect(wrongPluginId.code).toBe('invalid_plugin_id');
 
     // Valid loopback + exact Bearer token + matching pluginId => ok
     const valid = authorizeImUserBridgeRequest({
@@ -135,7 +140,7 @@ describe('timingSafeEqual auth, loopback enforcement, redaction, and 0600 filesy
       expectedToken: token,
       expectedPluginId: 'larkagentx',
     });
-    assert.equal(valid.ok, true);
+    expect(valid.ok).toBe(true);
   });
 
   it('scrubs registered secrets', () => {
@@ -143,8 +148,8 @@ describe('timingSafeEqual auth, loopback enforcement, redaction, and 0600 filesy
     const reg = new SecretRegistry();
     reg.register(longTok);
     const scrubbed = reg.redactString(`Authorization: Bearer ${longTok} failed for ${longTok}`);
-    assert.ok(!scrubbed.includes(longTok));
-    assert.ok(scrubbed.includes('[REDACTED]'));
+    expect(!scrubbed.includes(longTok)).toBeTruthy();
+    expect(scrubbed.includes('[REDACTED]')).toBeTruthy();
   });
 
   it('writes files atomically with 0600 permissions inside 0700 dirs and refuses symlinks', async () => {
@@ -156,22 +161,16 @@ describe('timingSafeEqual auth, loopback enforcement, redaction, and 0600 filesy
 
       const dirStat = await fsp.stat(privateDir);
       const fileStat = await fsp.stat(secretFile);
-      assert.equal(dirStat.mode & 0o777, 0o700);
-      assert.equal(fileStat.mode & 0o777, 0o600);
+      expect(dirStat.mode & 0o777).toBe(0o700);
+      expect(fileStat.mode & 0o777).toBe(0o600);
 
       const content = await readSecureFile(secretFile, { maxBytes: 4096, requireMode0600: true });
-      assert.equal(content.toString('utf8'), 'top-secret-token\n');
+      expect(content.toString('utf8')).toBe('top-secret-token\n');
 
       const linkPath = join(tmp, 'evil-link.token');
       await fsp.symlink(secretFile, linkPath);
-      await assert.rejects(
-        () => readSecureFile(linkPath, { maxBytes: 4096 }),
-        (err: unknown) => err instanceof SecurityFsError && err.code === 'SYMLINK_REJECTED',
-      );
-      await assert.rejects(
-        () => writeSecureFileAtomic(linkPath, 'overwrite'),
-        (err: unknown) => err instanceof SecurityFsError && err.code === 'SYMLINK_REJECTED',
-      );
+      await expectRejects(() => readSecureFile(linkPath, { maxBytes: 4096 }), (err: unknown) => err instanceof SecurityFsError && err.code === 'SYMLINK_REJECTED');
+      await expectRejects(() => writeSecureFileAtomic(linkPath, 'overwrite'), (err: unknown) => err instanceof SecurityFsError && err.code === 'SYMLINK_REJECTED');
     } finally {
       await fsp.rm(tmp, { recursive: true, force: true });
     }

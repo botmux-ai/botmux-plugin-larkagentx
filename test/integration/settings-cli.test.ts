@@ -1,5 +1,4 @@
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, it, expect } from 'bun:test';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,8 +21,8 @@ describe('prerequisites, Dashboard settings and CLI', () => {
       await savePluginSettings(pluginHome, config);
       await handleInstalled({ pluginHome });
       const prereq = await checkPrerequisites({ pluginHome, timeoutMs: 5_000 });
-      assert.equal(prereq.ready, true, prereq.message);
-      assert.equal(prereq.larkAgentXDir, fakeDir);
+      expect(prereq.ready).toBe(true);
+      expect(prereq.larkAgentXDir).toBe(fakeDir);
 
       let memory: Record<string, unknown> = config as unknown as Record<string, unknown>;
       const api = { config: {
@@ -33,24 +32,24 @@ describe('prerequisites, Dashboard settings and CLI', () => {
         replace: (value: Record<string, unknown>) => { memory = value; },
       } };
       const settings = await getSettings(api);
-      assert.equal(settings.ok, true);
-      assert.equal(settings.service.online, false);
-      assert.equal(settings.config.larkAgentX.larkAgentXDir, fakeDir);
+      expect(settings.ok).toBe(true);
+      expect(settings.service.online).toBe(false);
+      expect(settings.config.larkAgentX.larkAgentXDir).toBe(fakeDir);
       const saved = await saveSettings(api, {
         action: 'saveConfig', patch: { larkAgentX: { accountId: 'work' }, service: { port: 18961 } },
       });
-      assert.equal(saved.ok, true);
-      assert.equal((memory.larkAgentX as { accountId: string }).accountId, 'work');
-      assert.equal((memory.service as { port: number }).port, 18961);
-      assert.ok(!JSON.stringify(saved).includes('cookie'));
+      expect(saved.ok).toBe(true);
+      expect((memory.larkAgentX as { accountId: string }).accountId).toBe('work');
+      expect((memory.service as { port: number }).port).toBe(18961);
+      expect(!JSON.stringify(saved).includes('cookie')).toBeTruthy();
 
       const configured = await commands['larkagentx:configure'].run({
         args: ['--larkagentx-dir', fakeDir, '--account', 'team', '--port', '18962', '--json'],
       }, api);
-      assert.equal(typeof configured, 'string');
-      assert.equal(JSON.parse(configured as string).config.larkAgentX.accountId, 'team');
+      expect(typeof configured).toBe('string');
+      expect(JSON.parse(configured as string).config.larkAgentX.accountId).toBe('team');
       const cleared = await commands['larkagentx:clear-cache'].run({ args: ['--json'] }, api);
-      assert.equal(JSON.parse(cleared as string).ok, true);
+      expect(JSON.parse(cleared as string).ok).toBe(true);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });

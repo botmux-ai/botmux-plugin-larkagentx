@@ -1,5 +1,4 @@
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, it, expect } from 'bun:test';
 import dashboard, { management } from '../../src/dashboard/index.ts';
 import {
   buildSaveConfigPatch,
@@ -12,15 +11,15 @@ import { IM_USER_BRIDGE_CAPABILITIES, IM_USER_BRIDGE_FEATURES } from '../../src/
 
 describe('Dashboard settings form', () => {
   it('builds non-secret patches and validates paths/account/port', () => {
-    assert.equal(validatePathInput('/root/iserver/LarkAgentX', 'dir', true).ok, true);
-    assert.equal(validatePathInput('relative', 'dir', true).ok, false);
-    assert.equal(validateAccountIdInput('team_1').ok, true);
-    assert.equal(validateAccountIdInput('../team').ok, false);
-    assert.equal(validateServicePortInput('18960').ok, true);
-    assert.equal(validateServicePortInput('0').ok, false);
-    assert.deepEqual(buildSaveConfigPatch({
+    expect(validatePathInput('/root/iserver/LarkAgentX', 'dir', true).ok).toBe(true);
+    expect(validatePathInput('relative', 'dir', true).ok).toBe(false);
+    expect(validateAccountIdInput('team_1').ok).toBe(true);
+    expect(validateAccountIdInput('../team').ok).toBe(false);
+    expect(validateServicePortInput('18960').ok).toBe(true);
+    expect(validateServicePortInput('0').ok).toBe(false);
+    expect(buildSaveConfigPatch({
       larkAgentXDir: '/x', pythonPath: '', larkxHome: '', accountId: '', servicePortInput: '18961',
-    }), {
+    })).toStrictEqual({
       larkAgentX: { larkAgentXDir: '/x', pythonPath: '', larkxHome: '', accountId: '' },
       service: { port: 18961 },
     });
@@ -37,11 +36,11 @@ describe('Dashboard settings form', () => {
       user: { id: '42', name: 'Alice' }, capabilities: [...IM_USER_BRIDGE_CAPABILITIES],
       features: { ...IM_USER_BRIDGE_FEATURES }, detail: '',
     }, config);
-    assert.equal(summary.tone, 'ok');
-    assert.match(summary.title, /Alice/);
-    assert.equal(typeof dashboard, 'function');
-    assert.equal(management.version, 1);
-    assert.equal(management.placement, 'before-scope-controls');
-    assert.equal(typeof management.Component, 'function');
+    expect(summary.tone).toBe('ok');
+    expect(summary.title).toMatch(/Alice/);
+    expect(typeof dashboard).toBe('function');
+    expect(management.version).toBe(1);
+    expect(management.placement).toBe('before-scope-controls');
+    expect(typeof management.Component).toBe('function');
   });
 });

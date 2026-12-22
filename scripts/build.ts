@@ -1,5 +1,4 @@
-#!/usr/bin/env node
-import { build } from 'esbuild';
+#!/usr/bin/env bun
 import {
   cpSync,
   existsSync,
@@ -17,7 +16,7 @@ const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = join(rootDir, 'dist');
 const stampDirName = 'botmux-build';
 
-function assertNoSymlinks(dir) {
+function assertNoSymlinks(dir: string): void {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
     const st = lstatSync(full);
@@ -30,7 +29,27 @@ function assertNoSymlinks(dir) {
   }
 }
 
-function copyTreeNoSymlinks(src, dst) {
+/**
+ * P1 guard from the Phase 1/2 review: the atomic swap must never rename/delete
+ * through a symlink that points outside the repo (e.g. a linked
+ * dist/botmux-build). Reject a symlinked dist root or any symlinked top-level
+ * entry before touching the tree.
+ */
+function assertDistSwapSafe(): void {
+  if (!existsSync(distDir)) return;
+  const distStat = lstatSync(distDir);
+  if (distStat.isSymbolicLink()) {
+    throw new Error(`Refusing to swap through a symbolic-link dist directory: ${distDir}`);
+  }
+  for (const name of readdirSync(distDir)) {
+    const full = join(distDir, name);
+    if (lstatSync(full).isSymbolicLink()) {
+      throw new Error(`Refusing to swap through symbolic-link dist entry: ${full}`);
+    }
+  }
+}
+
+function copyTreeNoSymlinks(src: string, dst: string): void {
   const st = lstatSync(src);
   if (st.isSymbolicLink()) {
     throw new Error(`Refusing symlink in source tree: ${src}`);
@@ -46,7 +65,7 @@ function copyTreeNoSymlinks(src, dst) {
   }
 }
 
-function copyPythonSources(src, dst) {
+function copyPythonSources(src: string, dst: string): void {
   const st = lstatSync(src);
   if (st.isSymbolicLink()) throw new Error(`Refusing symlink in Python source tree: ${src}`);
   mkdirSync(dst, { recursive: true });
@@ -60,46 +79,46 @@ function copyPythonSources(src, dst) {
   }
 }
 
-async function bundleNode(entry, outfile) {
-  await build({
-    entryPoints: [entry],
-    outfile,
-    bundle: true,
-    treeShaking: true,
-    platform: 'node',
+async function bundle(entry: string, outfile: string, target: 'node' | 'browser'): Promise<void> {
+  const result = await Bun.build({
+    entrypoints: [entry],
+    target,
     format: 'esm',
-    target: 'node22',
-    packages: 'bundle',
-    logLevel: 'silent',
   });
+  if (!result.success) {
+    const logs = result.logs.map(log => `${log.level}: ${log.message}`).join('\n');
+    throw new Error(`Bun.build failed for ${entry}\n${logs}`);
+  }
+  const output = result.outputs[0];
+  if (!output) {
+    throw new Error(`Bun.build produced no output for ${entry}`);
+  }
+  mkdirSync(dirname(outfile), { recursive: true });
+  // BuildArtifact extends Blob in Bun 1.5 — write the artifact directly.
+  await Bun.write(outfile, output);
 }
 
-async function bundleBrowser(entry, outfile) {
-  await build({
-    entryPoints: [entry],
-    outfile,
-    bundle: true,
-    treeShaking: true,
-    platform: 'browser',
-    format: 'esm',
-    target: 'es2022',
-    packages: 'bundle',
-    logLevel: 'silent',
-  });
-}
+// Node-compatible entries are explicitly target:'node' so the emitted bundle
+// runs identically under Node 22+ (the host runtime) and Bun 1.5.
+const bundleNode = (entry: string, outfile: string): Promise<void> =>
+  bundle(entry, outfile, 'node');
 
-function writeJson(filePath, data) {
+const bundleBrowser = (entry: string, outfile: string): Promise<void> =>
+  bundle(entry, outfile, 'browser');
+
+function writeJson(filePath: string, data: unknown): void {
   mkdirSync(dirname(filePath), { recursive: true });
   writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
 }
 
-function swapDistAtomically(stagingDir) {
+function swapDistAtomically(stagingDir: string): void {
+  assertDistSwapSafe();
   mkdirSync(distDir, { recursive: true });
   const backupDir = join(rootDir, `.dist-previous-${process.pid}-${Date.now()}`);
   mkdirSync(backupDir, { recursive: true });
 
-  const movedOut = [];
-  const movedIn = [];
+  const movedOut: string[] = [];
+  const movedIn: string[] = [];
 
   try {
     for (const name of readdirSync(distDir)) {
@@ -136,7 +155,7 @@ function swapDistAtomically(stagingDir) {
   }
 }
 
-async function main() {
+async function main(): Promise<void> {
   const stagingDir = join(rootDir, `.dist-next-${process.pid}-${Date.now()}`);
   mkdirSync(stagingDir, { recursive: true });
 
@@ -208,12 +227,12 @@ async function main() {
     // 6. Generate dist/cli/commands.json from compiled CLI bundle
     const cliEntry = join(stagingDir, 'cli', 'index.js');
     const cliMod = await import(pathToFileURL(cliEntry).href);
-    const cliMap = cliMod.default ?? cliMod;
+    const cliMap: Record<string, unknown> = (cliMod.default ?? cliMod) as Record<string, unknown>;
     const commands = Object.entries(cliMap)
       .map(([name, handler]) => ({
         name,
-        ...(typeof handler === 'object' && handler && typeof handler.description === 'string'
-          ? { description: handler.description }
+        ...(typeof handler === 'object' && handler && typeof (handler as { description?: unknown }).description === 'string'
+          ? { description: (handler as { description: string }).description }
           : {}),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -228,7 +247,7 @@ async function main() {
     swapDistAtomically(stagingDir);
 
     console.log(
-      `Built @botmux-ai/plugin-larkagentx into dist/ (${commands.length} CLI commands, imUserBridge v1 + MCP + Skill + prerequisites, atomic stamp updated).`,
+      `Built @botmux-ai/plugin-larkagentx into dist/ (${commands.length} CLI commands, imUserBridge v1 + MCP + Skill + Python worker + prerequisites, atomic stamp updated).`,
     );
   } catch (err) {
     rmSync(stagingDir, { recursive: true, force: true });

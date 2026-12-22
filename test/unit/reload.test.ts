@@ -1,5 +1,5 @@
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, it, expect } from 'bun:test';
+import { expectRejects, expectThrows } from '../helpers/expect-error.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -49,16 +49,16 @@ describe('settings/cache maintenance drains active sends', () => {
       let reloaded = false;
       const reloading = engine.updateSettings({ config }).then(() => { reloaded = true; });
       await new Promise(resolve => setImmediate(resolve));
-      assert.equal(reloaded, false, 'reload must wait for the active send');
+      expect(reloaded).toBe(false);
       const waiting = engine.send(request);
       first.finish();
-      assert.equal((await initial).messageId, '9001');
-      assert.equal((await waiting).deduplicated, true);
+      expect((await initial).messageId).toBe('9001');
+      expect((await waiting).deduplicated).toBe(true);
       await reloading;
-      assert.equal(first.closed, true);
-      assert.equal(second.byMethod('send_message').length, 0, 'same namespace must not resend after reload');
-      assert.equal((await engine.send(request)).deduplicated, true);
-      assert.equal(second.byMethod('send_message').length, 0);
+      expect(first.closed).toBe(true);
+      expect(second.byMethod('send_message').length).toBe(0);
+      expect((await engine.send(request)).deduplicated).toBe(true);
+      expect(second.byMethod('send_message').length).toBe(0);
 
       const other = createDefaultConfig();
       other.larkAgentX.accountId = 'other';
@@ -66,24 +66,24 @@ describe('settings/cache maintenance drains active sends', () => {
       const otherResultPromise = engine.send(request);
       await second.started;
       second.finish();
-      assert.equal((await otherResultPromise).messageId, '9002');
-      assert.equal(second.byMethod('send_message').length, 1, 'different account must not replay old account response');
+      expect((await otherResultPromise).messageId).toBe('9002');
+      expect(second.byMethod('send_message').length).toBe(1);
 
       const beforeClear = engine.send({ ...request, clientRequestId: 'before-clear' });
       for (let turn = 0; turn < 20 && second.byMethod('send_message').length < 2; turn++) {
         await new Promise(resolve => setImmediate(resolve));
       }
-      assert.equal(second.byMethod('send_message').length, 2);
+      expect(second.byMethod('send_message').length).toBe(2);
       let cleared = false;
       const clearing = engine.clearCache().then(() => { cleared = true; });
       await new Promise(resolve => setImmediate(resolve));
-      assert.equal(cleared, false);
-      await assert.rejects(engine.send({ ...request, clientRequestId: 'blocked-during-clear' }), /maintenance/);
+      expect(cleared).toBe(false);
+      await expectRejects(engine.send({ ...request, clientRequestId: 'blocked-during-clear' }), /maintenance/);
       second.finish();
       await beforeClear;
       await clearing;
-      assert.equal(cleared, true);
-      assert.equal(second.byMethod('clear_cache').length, 1);
+      expect(cleared).toBe(true);
+      expect(second.byMethod('clear_cache').length).toBe(1);
     } finally {
       first.finish(); second.finish();
       await engine.close();
