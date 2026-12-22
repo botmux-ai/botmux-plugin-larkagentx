@@ -1,53 +1,23 @@
 #!/usr/bin/env bun
 import {
   cpSync,
-  existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  assertNoSymlinks,
+  swapDistAtomically,
+  writeStagingStamp,
+} from './dist-swap.ts';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = join(rootDir, 'dist');
-const stampDirName = 'botmux-build';
-
-function assertNoSymlinks(dir: string): void {
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry);
-    const st = lstatSync(full);
-    if (st.isSymbolicLink()) {
-      throw new Error(`Refusing symlink in build output: ${full}`);
-    }
-    if (st.isDirectory()) {
-      assertNoSymlinks(full);
-    }
-  }
-}
-
-/**
- * P1 guard from the Phase 1/2 review: the atomic swap must never rename/delete
- * through a symlink that points outside the repo (e.g. a linked
- * dist/botmux-build). Reject a symlinked dist root or any symlinked top-level
- * entry before touching the tree.
- */
-function assertDistSwapSafe(): void {
-  if (!existsSync(distDir)) return;
-  const distStat = lstatSync(distDir);
-  if (distStat.isSymbolicLink()) {
-    throw new Error(`Refusing to swap through a symbolic-link dist directory: ${distDir}`);
-  }
-  for (const name of readdirSync(distDir)) {
-    const full = join(distDir, name);
-    if (lstatSync(full).isSymbolicLink()) {
-      throw new Error(`Refusing to swap through symbolic-link dist entry: ${full}`);
-    }
-  }
-}
 
 function copyTreeNoSymlinks(src: string, dst: string): void {
   const st = lstatSync(src);
@@ -111,53 +81,9 @@ function writeJson(filePath: string, data: unknown): void {
   writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
 }
 
-function swapDistAtomically(stagingDir: string): void {
-  assertDistSwapSafe();
-  mkdirSync(distDir, { recursive: true });
-  const backupDir = join(rootDir, `.dist-previous-${process.pid}-${Date.now()}`);
-  mkdirSync(backupDir, { recursive: true });
-
-  const movedOut: string[] = [];
-  const movedIn: string[] = [];
-
-  try {
-    for (const name of readdirSync(distDir)) {
-      if (name === stampDirName) continue;
-      renameSync(join(distDir, name), join(backupDir, name));
-      movedOut.push(name);
-    }
-
-    for (const name of readdirSync(stagingDir)) {
-      if (name === stampDirName) continue;
-      renameSync(join(stagingDir, name), join(distDir, name));
-      movedIn.push(name);
-    }
-
-    // Write dist/botmux-build/stamp LAST so Botmux --link supervisor reloads cleanly once
-    const stampDir = join(distDir, stampDirName);
-    mkdirSync(stampDir, { recursive: true });
-    writeFileSync(join(stampDir, 'stamp'), `${Date.now()}\n`, 'utf8');
-
-    rmSync(stagingDir, { recursive: true, force: true });
-    rmSync(backupDir, { recursive: true, force: true });
-  } catch (err) {
-    for (const name of movedIn) {
-      rmSync(join(distDir, name), { recursive: true, force: true });
-    }
-    for (const name of movedOut) {
-      if (existsSync(join(backupDir, name))) {
-        renameSync(join(backupDir, name), join(distDir, name));
-      }
-    }
-    rmSync(stagingDir, { recursive: true, force: true });
-    rmSync(backupDir, { recursive: true, force: true });
-    throw err;
-  }
-}
-
 async function main(): Promise<void> {
-  const stagingDir = join(rootDir, `.dist-next-${process.pid}-${Date.now()}`);
-  mkdirSync(stagingDir, { recursive: true });
+  // Private 0700 staging tree on the same filesystem as dist (atomic renames).
+  const stagingDir = mkdtempSync(join(rootDir, '.dist-next-'));
 
   try {
     // 1. Emit dist/package.json so standalone installed dist/ always resolves ESM
@@ -242,16 +168,18 @@ async function main(): Promise<void> {
       commands,
     });
 
-    // 7. Verify zero symlinks and swap into dist/ atomically
+    // 7. Verify zero symlinks in staging, then create the fresh commit stamp
+    //    INSIDE staging and swap the whole tree in atomically. The stamp is the
+    //    last entry moved into dist, so the supervisor reloads once cleanly.
     assertNoSymlinks(stagingDir);
-    swapDistAtomically(stagingDir);
+    writeStagingStamp(stagingDir);
+    swapDistAtomically(stagingDir, distDir, rootDir);
 
     console.log(
       `Built @botmux-ai/plugin-larkagentx into dist/ (${commands.length} CLI commands, imUserBridge v1 + MCP + Skill + Python worker + prerequisites, atomic stamp updated).`,
     );
-  } catch (err) {
+  } finally {
     rmSync(stagingDir, { recursive: true, force: true });
-    throw err;
   }
 }
 

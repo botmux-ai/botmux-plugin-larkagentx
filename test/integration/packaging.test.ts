@@ -102,7 +102,7 @@ describe('Tarball packaging, zero-node_modules self-containment, and Node + Bun 
     async () => {
       const tmp = await fsp.mkdtemp(join(tmpdir(), 'larkagentx-pack-test-'));
       try {
-        const packRes = await runCmd('npm', ['pack', '--pack-destination', tmp, '--json'], {
+        const packRes = await runCmd('npm', ['pack', '--ignore-scripts', '--pack-destination', tmp, '--json'], {
           cwd: rootDir,
         });
         expect(packRes.exitCode, `npm pack failed: ${packRes.stderr}`).toBe(0);
@@ -213,27 +213,27 @@ describe('Tarball packaging, zero-node_modules self-containment, and Node + Bun 
         expect(nodeProbe.exitCode, `Node runtime check failed: ${nodeProbe.stderr}`).toBe(0);
         expect(nodeProbe.stdout.includes('NODE_OK')).toBeTruthy();
 
-        // Explicit Bun probe (when bun is on PATH) for the same surface.
+        // Bun 1.5 is a required runtime for this test chain (CI pins it); never
+        // silently skip the Bun compatibility probe.
         const bunCheck = await runCmd('bun', ['--version'], { cwd: tmp });
-        if (bunCheck.exitCode === 0) {
-          const bunProbe = await runCmd(
-            'bun',
+        expect(bunCheck.exitCode, 'Bun 1.5 must be available for the runtime probe').toBe(0);
+        const bunProbe = await runCmd(
+          'bun',
+          [
+            '-e',
             [
-              '-e',
-              [
-                `const svc = (await import(${JSON.stringify(join(isolatedDist, 'service', 'index.js'))})).default();`,
-                `const settings = await import(${JSON.stringify(join(isolatedDist, 'server', 'settings.js'))});`,
-                `const cli = (await import(${JSON.stringify(join(isolatedDist, 'cli', 'index.js'))})).default;`,
-                `const st = JSON.parse(await cli['larkagentx:status'].run({ args: ['--json'] }, { config: { path: ${JSON.stringify(join(tmp, 'bun-home', 'config.json'))} } }));`,
-                `if (svc.mode !== 'auto' || typeof settings.getSettings !== 'function' || !st.ok) process.exit(2);`,
-                `console.log('BUN_OK');`,
-              ].join(' '),
-            ],
-            { cwd: tmp, timeoutMs: 60_000 },
-          );
-          expect(bunProbe.exitCode, `Bun runtime check failed: ${bunProbe.stderr}`).toBe(0);
-          expect(bunProbe.stdout.includes('BUN_OK')).toBeTruthy();
-        }
+              `const svc = (await import(${JSON.stringify(join(isolatedDist, 'service', 'index.js'))})).default();`,
+              `const settings = await import(${JSON.stringify(join(isolatedDist, 'server', 'settings.js'))});`,
+              `const cli = (await import(${JSON.stringify(join(isolatedDist, 'cli', 'index.js'))})).default;`,
+              `const st = JSON.parse(await cli['larkagentx:status'].run({ args: ['--json'] }, { config: { path: ${JSON.stringify(join(tmp, 'bun-home', 'config.json'))} } }));`,
+              `if (svc.mode !== 'auto' || typeof settings.getSettings !== 'function' || !st.ok) process.exit(2);`,
+              `console.log('BUN_OK');`,
+            ].join(' '),
+          ],
+          { cwd: tmp, timeoutMs: 60_000 },
+        );
+        expect(bunProbe.exitCode, `Bun runtime check failed: ${bunProbe.stderr}`).toBe(0);
+        expect(bunProbe.stdout.includes('BUN_OK')).toBeTruthy();
 
         // MCP stdio server must complete initialize + tools/list under BOTH Node and Bun.
         const mcpInit = JSON.stringify({
@@ -249,7 +249,7 @@ describe('Tarball packaging, zero-node_modules self-containment, and Node + Bun 
           ['bun', 'bun'],
         ] as const) {
           const versionCheck = await runCmd(bin, ['--version'], { cwd: tmp });
-          if (versionCheck.exitCode !== 0) continue;
+          expect(versionCheck.exitCode, `${runtime} must be available for the MCP handshake probe`).toBe(0);
           const mcpProbe = await runCmdWithStdin(bin, [join(isolatedDist, 'mcp', 'server.js')], mcpInput, {
             cwd: tmp,
           });
@@ -339,6 +339,10 @@ describe('Tarball packaging, zero-node_modules self-containment, and Node + Bun 
     expect(publishYml.includes('npm install -g npm@^11.5.1')).toBe(true);
     expect(publishYml.includes('npm publish --access public --provenance')).toBe(true);
     expect(publishYml).toMatch(/id-token:\s*write/);
+    // The OIDC-privileged publish workflow must pin the third-party Bun action
+    // to a full commit SHA rather than the mutable @v2 tag.
+    expect(publishYml).toMatch(/oven-sh\/setup-bun@[0-9a-f]{40}/);
+    expect(publishYml).not.toContain('oven-sh/setup-bun@v2');
     expect(publishYml).not.toContain('bnpm.byted.org');
     expect(publishYml).not.toContain('byted.org');
 
