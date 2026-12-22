@@ -86,7 +86,14 @@ export function writeStagingStamp(
 
 /** Remove a backup path without ever following a top-level symlink. */
 function removeBackupSafe(backupDir: string, fs: SwapFs): void {
-  const st = fs.lstat(backupDir);
+  let st;
+  try {
+    st = fs.lstat(backupDir);
+  } catch (err) {
+    // Nothing to clean (e.g. a fresh checkout with no prior dist).
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return;
+    throw err;
+  }
   if (st.isSymbolicLink()) {
     fs.unlink(backupDir);
   } else {

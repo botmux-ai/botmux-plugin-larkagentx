@@ -79,6 +79,20 @@ describe('secure whole-directory dist swap (Phase 3 P1/P2 convergence)', () => {
     expect(readFileSync(stampPath(dist), 'utf8')).toBe('1700000000000\n');
   });
 
+  it('works on a clean checkout with no existing dist directory (CI first build)', () => {
+    const root = makeRoot();
+    const staging = join(root, 'staging');
+    mkdirSync(staging, { recursive: true });
+    writeFileSync(join(staging, 'service.js'), 'NEW-SERVICE\n');
+    writeStagingStamp(staging, 1_700_000_000_000);
+    const dist = join(root, 'dist'); // intentionally absent
+
+    swapDistAtomically(staging, dist);
+
+    expect(readFileSync(join(dist, 'service.js'), 'utf8')).toBe('NEW-SERVICE\n');
+    expect(lstatSync(stampPath(dist)).isFile()).toBe(true);
+  });
+
   it('moves a nested symlink stamp aside without following it', () => {
     const root = makeRoot();
     const { dist, staging } = setup(root);
