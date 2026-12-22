@@ -173,7 +173,7 @@ async function main(): Promise<void> {
     //    last entry moved into dist, so the supervisor reloads once cleanly.
     assertNoSymlinks(stagingDir);
     writeStagingStamp(stagingDir);
-    swapDistAtomically(stagingDir, distDir, rootDir);
+    swapDistAtomically(stagingDir, distDir);
 
     console.log(
       `Built @botmux-ai/plugin-larkagentx into dist/ (${commands.length} CLI commands, imUserBridge v1 + MCP + Skill + Python worker + prerequisites, atomic stamp updated).`,
