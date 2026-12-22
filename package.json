@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Botmux IM User Bridge and MCP plugin for a local LarkAgentX / larkx personal-client environment.",
   "type": "module",
+  "packageManager": "bun@1.5.0",
   "keywords": [
     "botmux-plugin",
     "botmux",
@@ -35,18 +36,18 @@
     "prerequisites": true
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "build": "node ./scripts/build.mjs",
-    "validate": "node ./scripts/validate.mjs",
-    "test:unit": "node --test test/unit/*.test.ts",
-    "test:integration": "node --test test/integration/*.test.ts",
+    "typecheck": "bun check",
+    "build": "bun run scripts/build.ts",
+    "validate": "bun run scripts/validate.ts",
+    "test:unit": "bun test test/unit",
+    "test:integration": "bun test test/integration",
     "test:python": "PYTHONDONTWRITEBYTECODE=1 python3 -I -m unittest discover -s test/python -v",
-    "test": "npm run typecheck && npm run build && npm run validate && npm run test:unit && npm run test:python && npm run test:integration",
-    "prepublishOnly": "npm test"
+    "test": "bun run typecheck && bun run build && bun run validate && bun run test:unit && bun run test:python && bun run test:integration",
+    "prepublishOnly": "bun run test"
   },
+  "dependencies": {},
   "devDependencies": {
-    "@types/node": "^22.15.0",
-    "esbuild": "^0.25.5",
-    "typescript": "^5.8.3"
+    "@types/bun": "^1.5.0",
+    "@types/node": "^22.15.0"
   }
 }

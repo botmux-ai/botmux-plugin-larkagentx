@@ -146,17 +146,21 @@ stdio server 暴露 11 个核心 IM 工具：
 
 ## 构建与测试
 
+构建与测试使用 [Bun 1.5](https://bun.sh/)（`packageManager` 已钉 `bun@1.5.0`）；打包测试还会用 Node 22+ 验证产物的双运行时兼容与 runner 进程启动。
+
 ```bash
-npm install --ignore-scripts
-npm run typecheck
-npm run build
-npm run validate
-npm run test:unit
-npm run test:python
-npm run test:integration
-# 或完整链：
-npm test
+bun install --frozen-lockfile
+bun run typecheck      # bun check
+bun run build          # Bun.build -> dist/（Node 入口 target: node，Dashboard target: browser）
+bun run validate
+bun run test:unit      # bun:test
+bun run test:python    # 标准库 unittest
+bun run test:integration
+# 或完整链（等价 prepublishOnly）：
+bun run test
 ```
+
+锁文件 `bun.lock` 仅引用公网 `https://registry.npmjs.org/`，可用全新空缓存 `bun install --frozen-lockfile --no-cache` 复现。
 
 测试使用 fake worker、临时假 larkx 包、loopback HTTP 和隔离目录，覆盖 cmd5922 wire codec、锚点歧义、只读 cmd64 + cmd43（`PullMessagesByPositionsRequest`）、发送/附件部分恢复、react/members、MCP、安全脱敏、错误处理、worker 冷启动超时和真实 tarball 独立安装。测试不需要也不应连接真实飞书。
 

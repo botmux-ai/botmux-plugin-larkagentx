@@ -1,5 +1,5 @@
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, it, expect } from 'bun:test';
+import { expectRejects, expectThrows } from '../helpers/expect-error.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,8 +23,8 @@ describe('LarkAgentX bridge engine', () => {
     const { engine, pluginHome } = setup();
     try {
       const status = await engine.getStatus();
-      assert.equal(status.ready, true);
-      assert.deepEqual(status.features, {
+      expect(status.ready).toBe(true);
+      expect(status.features).toStrictEqual({
         image: true, file: true, quote: true, react: true, mentions: true,
         richText: true, postTitle: false, inlineImages: false, emojis: false,
         endpoints: { members: '/botmux/im-user-bridge/members' },
@@ -43,32 +43,32 @@ describe('LarkAgentX bridge engine', () => {
         clientRequestId: 'req-thread-1',
       };
       const first = await engine.send(request);
-      assert.equal(first.messageId, '9001');
-      assert.equal(first.openMessageId, 'om_sent');
-      assert.equal(worker.byMethod('resolve_chat').length, 1);
+      expect(first.messageId).toBe('9001');
+      expect(first.openMessageId).toBe('om_sent');
+      expect(worker.byMethod('resolve_chat').length).toBe(1);
       const sent = worker.byMethod('send_message')[0]!;
-      assert.equal(sent.params.rootMessageId, '101');
-      assert.equal(sent.params.chatId, '123');
-      assert.equal(sent.params.clientRequestId, 'req-thread-1');
+      expect(sent.params.rootMessageId).toBe('101');
+      expect(sent.params.chatId).toBe('123');
+      expect(sent.params.clientRequestId).toBe('req-thread-1');
       const replay = await engine.send(request);
-      assert.equal(replay.deduplicated, true);
-      assert.equal(worker.byMethod('send_message').length, 1);
-      await assert.rejects(engine.send({ ...request, text: 'different' }), /different request/);
+      expect(replay.deduplicated).toBe(true);
+      expect(worker.byMethod('send_message').length).toBe(1);
+      await expectRejects(engine.send({ ...request, text: 'different' }), /different request/);
     } finally { await engine.close(); rmSync(pluginHome, { recursive: true, force: true }); }
   });
 
   it('fails closed without falling back to chat or dropping a quote', async () => {
     const { engine, worker, pluginHome } = setup();
     try {
-      await assert.rejects(engine.send({
+      await expectRejects(engine.send({
         chatId: 'oc_group', scope: 'thread', rootMessageId: 'om_missing',
         rootMessageAnchor: { textSnippet: 'not present', createTimeMs: 1764500000000 }, text: 'must not send',
       }), error => (error as { code?: string }).code === 'thread_root_not_found');
-      await assert.rejects(engine.send({
+      await expectRejects(engine.send({
         chatId: 'oc_group', scope: 'chat', replyToMessageId: 'om_missing',
         replyToAnchor: { textSnippet: 'not present', createTimeMs: 1764500000000 }, text: 'must not send',
       }), error => (error as { code?: string }).code === 'reply_to_message_not_found');
-      assert.equal(worker.byMethod('send_message').length, 0);
+      expect(worker.byMethod('send_message').length).toBe(0);
     } finally { await engine.close(); rmSync(pluginHome, { recursive: true, force: true }); }
   });
 
@@ -76,8 +76,8 @@ describe('LarkAgentX bridge engine', () => {
     const { engine, worker, pluginHome } = setup();
     try {
       const members = await engine.getMembers({ chatId: 'oc_group', chatType: 'group' });
-      assert.deepEqual(members.members.map(member => member.kind), ['user', 'bot']);
-      assert.equal(members.supportsMentionAll, false);
+      expect(members.members.map(member => member.kind)).toStrictEqual(['user', 'bot']);
+      expect(members.supportsMentionAll).toBe(false);
       await engine.send({
         chatId: 'oc_group', scope: 'chat', text: 'hello @Alice',
         mentions: [{ id: '42', name: 'Alice' }],
@@ -85,24 +85,24 @@ describe('LarkAgentX bridge engine', () => {
         clientRequestId: 'req-attachment',
       });
       const send = worker.byMethod('send_message')[0]!;
-      assert.deepEqual(send.params.mentions, [{ userId: '42', name: 'Alice' }]);
-      assert.equal((send.params.attachments as unknown[]).length, 1);
+      expect(send.params.mentions).toStrictEqual([{ userId: '42', name: 'Alice' }]);
+      expect((send.params.attachments as unknown[]).length).toBe(1);
       await engine.react({ chatId: 'oc_group', messageId: 'om_root', messageAnchor: {
         createTimeMs: 1764500000000, senderName: 'Alice', textSnippet: 'distinctive thread root',
       }, emojiType: 'THUMBSUP' });
       await engine.react({ chatId: 'oc_group', messageId: '101', emojiType: 'THUMBSUP', action: 'remove' });
-      assert.deepEqual(worker.byMethod('react').map(call => call.params.action), ['add', 'remove']);
+      expect(worker.byMethod('react').map(call => call.params.action)).toStrictEqual(['add', 'remove']);
     } finally { await engine.close(); rmSync(pluginHome, { recursive: true, force: true }); }
   });
 
   it('rejects advertised-unsupported content before any side effect', async () => {
     const { engine, worker, pluginHome } = setup();
     try {
-      await assert.rejects(engine.send({ chatId: '123', scope: 'chat', text: 'x', title: 'title' }), /post titles/);
-      await assert.rejects(engine.send({ chatId: '123', scope: 'chat', text: 'x', editorType: 'post' }), /native post titles/);
-      await assert.rejects(engine.send({ chatId: '123', scope: 'chat', text: 'x', emojis: [{ key: 'a', label: 'b' }] }), /custom emojis/);
-      await assert.rejects(engine.send({ chatId: '123', scope: 'chat', text: '@所有人 x', mentions: [{ id: 'all', name: '所有人', isAll: true }] }), /@all/);
-      assert.equal(worker.byMethod('send_message').length, 0);
+      await expectRejects(engine.send({ chatId: '123', scope: 'chat', text: 'x', title: 'title' }), /post titles/);
+      await expectRejects(engine.send({ chatId: '123', scope: 'chat', text: 'x', editorType: 'post' }), /native post titles/);
+      await expectRejects(engine.send({ chatId: '123', scope: 'chat', text: 'x', emojis: [{ key: 'a', label: 'b' }] }), /custom emojis/);
+      await expectRejects(engine.send({ chatId: '123', scope: 'chat', text: '@所有人 x', mentions: [{ id: 'all', name: '所有人', isAll: true }] }), /@all/);
+      expect(worker.byMethod('send_message').length).toBe(0);
     } finally { await engine.close(); rmSync(pluginHome, { recursive: true, force: true }); }
   });
 });

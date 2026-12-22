@@ -1,5 +1,5 @@
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, it, expect } from 'bun:test';
+import { expectRejects, expectThrows } from '../helpers/expect-error.ts';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,8 +27,8 @@ describe('managed Python worker process', () => {
     const client = new LarkAgentXWorkerClient({ config, pluginHome, requestTimeoutMs: 5_000 });
     try {
       const result = await client.call<{ larkxVersion: string }>('prerequisites');
-      assert.equal(result.larkxVersion, '2.1.0-test');
-      assert.deepEqual(await client.call('clear_cache'), { ok: true });
+      expect(result.larkxVersion).toBe('2.1.0-test');
+      expect(await client.call('clear_cache')).toStrictEqual({ ok: true });
     } finally {
       await client.close();
       delete process.env.BOTMUX_PLUGIN_IM_USER_BRIDGE_TOKEN;
@@ -43,8 +43,8 @@ describe('managed Python worker process', () => {
     const client = new LarkAgentXWorkerClient({ config, pluginHome: root, requestTimeoutMs: 5_000 });
     try {
       const resolved = await client.call<{ feedId: string; openChatId: string }>('resolve_chat', { chatId: 'oc_target' });
-      assert.equal(resolved.feedId, '2');
-      assert.equal(resolved.openChatId, 'oc_target');
+      expect(resolved.feedId).toBe('2');
+      expect(resolved.openChatId).toBe('oc_target');
     } finally {
       await client.close();
       rmSync(root, { recursive: true, force: true });
@@ -59,7 +59,7 @@ describe('managed Python worker process', () => {
       config: createDefaultConfig(), pluginHome: root, workerScriptPath: script, pythonPath: 'python3', requestTimeoutMs: 100,
     });
     try {
-      await assert.rejects(client.call('status'), error => (error as { code?: string }).code === 'worker_start_timeout');
+      await expectRejects(client.call('status'), error => (error as { code?: string }).code === 'worker_start_timeout');
     } finally {
       await client.close();
       rmSync(root, { recursive: true, force: true });
@@ -98,9 +98,9 @@ for line in sys.stdin.buffer:
       config: createDefaultConfig(), pluginHome: root, workerScriptPath: script, pythonPath: 'python3', requestTimeoutMs: 2_000,
     });
     try {
-      await assert.rejects(client.call('status', {}, { timeoutMs: 200 }), error => (error as { code?: string }).code === 'worker_timeout');
+      await expectRejects(client.call('status', {}, { timeoutMs: 200 }), error => (error as { code?: string }).code === 'worker_timeout');
       const healthy = await client.call<{ authenticated: boolean }>('status', {}, { timeoutMs: 2_000 });
-      assert.equal(healthy.authenticated, true);
+      expect(healthy.authenticated).toBe(true);
     } finally {
       await client.close();
       rmSync(root, { recursive: true, force: true });

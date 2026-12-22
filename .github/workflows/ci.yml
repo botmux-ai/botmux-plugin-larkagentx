@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Node is required by the tarball packaging test (npm pack / npm install)
+      # and by the explicit Node-runtime compatibility + runner smoke probes.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      # The Python worker unit tests are stdlib-only and run under python3.
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Typecheck, build, validate and run all tests
+        run: bun run test

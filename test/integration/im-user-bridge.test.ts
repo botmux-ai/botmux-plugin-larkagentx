@@ -1,5 +1,4 @@
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, it, expect } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,15 +16,15 @@ describe('loopback im-user-bridge v1 + v0.3 HTTP service', () => {
     const headers = { Authorization: `Bearer ${TOKEN}`, 'X-Botmux-Plugin-Id': 'larkagentx' };
     try {
       const unauthenticated = await fetch(`${base}/botmux/im-user-bridge/status`);
-      assert.equal(unauthenticated.status, 401);
+      expect(unauthenticated.status).toBe(401);
       const wrongPlugin = await fetch(`${base}/botmux/im-user-bridge/status`, { headers: { Authorization: `Bearer ${TOKEN}`, 'X-Botmux-Plugin-Id': 'other' } });
-      assert.equal(wrongPlugin.status, 401);
+      expect(wrongPlugin.status).toBe(401);
       const status = await fetch(`${base}/botmux/im-user-bridge/status?platform=lark`, { headers });
-      assert.equal(status.status, 200);
+      expect(status.status).toBe(200);
       const body = await status.json();
-      assert.equal(body.ready, true);
-      assert.equal(body.features.postTitle, false);
-      assert.deepEqual(body.features.endpoints, { members: '/botmux/im-user-bridge/members' });
+      expect(body.ready).toBe(true);
+      expect(body.features.postTitle).toBe(false);
+      expect(body.features.endpoints).toStrictEqual({ members: '/botmux/im-user-bridge/members' });
 
       const send = await fetch(`${base}/botmux/im-user-bridge/send`, {
         method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
@@ -36,26 +35,26 @@ describe('loopback im-user-bridge v1 + v0.3 HTTP service', () => {
         }),
       });
       const sentBody = await send.json();
-      assert.equal(send.status, 200, JSON.stringify(sentBody));
-      assert.equal(sentBody.messageId, '9001');
+      expect(send.status).toBe(200);
+      expect(sentBody.messageId).toBe('9001');
 
       const react = await fetch(`${base}/botmux/im-user-bridge/react`, {
         method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ platform: 'lark', chatId: 'oc_group', messageId: '101', emojiType: 'THUMBSUP', action: 'remove' }),
       });
-      assert.equal(react.status, 200);
+      expect(react.status).toBe(200);
       const members = await fetch(`${base}/botmux/im-user-bridge/members`, {
         method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ platform: 'lark', chatId: 'oc_group', chatType: 'group', limit: 50 }),
       });
-      assert.equal(members.status, 200);
-      assert.equal((await members.json()).members.length, 2);
+      expect(members.status).toBe(200);
+      expect((await members.json()).members.length).toBe(2);
       const unsupported = await fetch(`${base}/botmux/im-user-bridge/emojis`, { headers });
-      assert.equal(unsupported.status, 404);
+      expect(unsupported.status).toBe(404);
 
       const control = await fetch(`${base}/api/status`, { headers: { 'X-Botmux-LarkAgentX-Token': running.controlToken } });
-      assert.equal(control.status, 200);
-      assert.equal((await control.json()).config.service.port, 18960);
+      expect(control.status).toBe(200);
+      expect((await control.json()).config.service.port).toBe(18960);
     } finally {
       await running.close();
       rmSync(pluginHome, { recursive: true, force: true });
