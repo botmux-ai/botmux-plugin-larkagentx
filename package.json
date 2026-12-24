@@ -1,6 +1,6 @@
 {
   "name": "@botmux-ai/plugin-larkagentx",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Botmux IM User Bridge and MCP plugin for a local LarkAgentX / larkx personal-client environment.",
   "type": "module",
   "packageManager": "bun@1.5.0",
@@ -49,5 +49,13 @@
   "devDependencies": {
     "@types/bun": "^1.5.0",
     "@types/node": "^22.15.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/botmux-ai/botmux-plugin-larkagentx.git"
+  },
+  "homepage": "https://github.com/botmux-ai/botmux-plugin-larkagentx#readme",
+  "bugs": {
+    "url": "https://github.com/botmux-ai/botmux-plugin-larkagentx/issues"
   }
 }
